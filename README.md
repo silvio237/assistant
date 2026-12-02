@@ -4,7 +4,7 @@ Assistant qui écoute l'audio d'un onglet (Teams…), transcrit les questions et
 
 - `backend/` — FastAPI + MongoDB, OpenAI (transcription + modèles GPT) et Anthropic (modèles Claude)
 - `frontend/` — React (CRA + craco, Tailwind, shadcn/ui)
-- `extension/` — extension Chrome qui affiche la réponse en bulle (`extension/build.sh`)
+- `extension/` — extension Chrome qui affiche la réponse en bulle (zip généré automatiquement au build du frontend)
 
 ## Lancer en local
 

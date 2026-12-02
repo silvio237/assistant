@@ -61,9 +61,10 @@
     "zod": "3.24.4"
   },
   "scripts": {
-    "start": "craco start",
-    "build": "craco build",
-    "test": "craco test"
+    "start": "node scripts/build-extension.js && craco start",
+    "build": "node scripts/build-extension.js && craco build",
+    "test": "craco test",
+    "build:extension": "node scripts/build-extension.js"
   },
   "browserslist": {
     "production": [
