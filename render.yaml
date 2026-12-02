@@ -1,0 +1,38 @@
+# Render Blueprint : https://render.com/docs/blueprint-spec
+# Déploie l'API (FastAPI) et le site (React statique). MongoDB est hébergé sur MongoDB Atlas.
+services:
+  - type: web
+    name: souffleur-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT --proxy-headers
+    healthCheckPath: /api/
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: DB_NAME
+        value: souffleur
+      - key: CORS_ORIGINS
+        value: https://souffleur.onrender.com
+      - key: MONGO_URL
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+
+  - type: web
+    name: souffleur
+    runtime: static
+    rootDir: frontend
+    buildCommand: yarn install --frozen-lockfile && yarn build
+    staticPublishPath: build
+    envVars:
+      - key: REACT_APP_BACKEND_URL
+        value: https://souffleur-api.onrender.com
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
