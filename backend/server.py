@@ -29,6 +29,7 @@ db = client[os.environ['DB_NAME']]
 
 INDEXES: dict[str, list[IndexModel]] = {
     "exchanges": [IndexModel([("created_at", DESCENDING)], name="created_desc")],
+    "turns": [IndexModel([("created_at", DESCENDING)], name="created_desc")],
 }
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -98,6 +99,22 @@ async def get_profile_doc() -> Profile:
         return Profile()
     doc.pop("_id")
     return Profile(**doc)
+
+
+MAX_TURNS = 120
+MAX_TRANSCRIPT_CHARS = 40000
+
+
+def format_transcript(turns: list) -> str:
+    """Every recruiter utterance of the session, with what the candidate answered (or that they let him go on)."""
+    lines = []
+    for t in turns:
+        lines.append(f"Recruteur : {t['heard']}")
+        lines.append(f"Moi : {t['answer']}" if t.get("answer") else "(je l'ai laissé continuer sans répondre)")
+    text = "\n".join(lines)
+    if len(text) > MAX_TRANSCRIPT_CHARS:
+        text = "[…début de l'entretien coupé…]\n" + text[-MAX_TRANSCRIPT_CHARS:]
+    return text or "(début de l'entretien)"
 
 
 def stt_prompt(p: Profile) -> str:
@@ -184,22 +201,30 @@ async def answer(req: AnswerRequest):
     session = await db.settings.find_one({"_id": "session"})
     if session and session["started_at"] > since:
         since = session["started_at"]
-    recent = await db.exchanges.find({"created_at": {"$gte": since}}, {"_id": 0}).sort("created_at", -1).limit(30).to_list(30)
-    history = "\n".join(f"Recruteur : {e['question']}\nCandidat : {e['answer']}" for e in reversed(recent))
-    ctx = "\n".join(req.context[-3:])
+    revise = req.mode in REVISE_MODES and bool(req.previous)
+    turns = await db.turns.find({"created_at": {"$gte": since}}).sort("created_at", -1).limit(MAX_TURNS).to_list(MAX_TURNS)
+    turns.reverse()
+    # The page glues a fragment cut by a pause onto the previous one: drop the now-duplicated fragment.
+    if not revise and turns and question.startswith(turns[-1]["heard"]) and question != turns[-1]["heard"]:
+        await db.turns.delete_one({"_id": turns.pop()["_id"]})
+    transcript = format_transcript(turns)
     screen_note = ("\n\nUne capture de l'écran partagé est jointe : si la question porte sur ce qui est affiché "
                    "(exercice, test, QCM, code, schéma, question écrite, slide), appuie-toi dessus et donne directement la réponse "
                    "avec une courte justification. Ne décris jamais d'action (pas de « je vais faire défiler », « je vais regarder ») : "
                    "si une partie est coupée, réponds au mieux avec ce qui est visible. Sinon ignore la capture."
                    if req.screenshot else "")
-    prompt = (f"Échanges précédents de l'entretien :\n{history or '(début de l’entretien)'}\n\n"
-              f"Ce qui vient d'être dit juste avant :\n{ctx or '(rien)'}\n\n"
-              f"Le recruteur dit maintenant : « {question} »{screen_note}\n\nRéponse orale du candidat :")
-    revise = req.mode in REVISE_MODES and bool(req.previous)
+    prompt = (f"DÉROULÉ DE L'ENTRETIEN JUSQU'ICI (tout ce qui a été dit, dans l'ordre) :\n{transcript}\n\n"
+              f"Le recruteur dit maintenant : « {question} »{screen_note}\n\n"
+              "Relis tout le déroulé : si cette phrase complète un énoncé, un cas ou une question commencés plus haut, "
+              "réponds à l'ensemble.\n\nCe que je dis à voix haute :")
     if revise:
-        prompt = (f"Échanges précédents de l'entretien :\n{history or '(début de l’entretien)'}\n\n"
-                  f"Question du recruteur : « {question} »\nRéponse actuelle du candidat : « {req.previous} »\n\n"
-                  f"{REVISE_MODES[req.mode]}\n\nNouvelle réponse orale du candidat :")
+        prompt = (f"DÉROULÉ DE L'ENTRETIEN JUSQU'ICI :\n{transcript}\n\n"
+                  f"Question du recruteur : « {question} »\nMa réponse actuelle : « {req.previous} »\n\n"
+                  f"{REVISE_MODES[req.mode]}\n\nNouvelle version, à dire à voix haute :")
+    turn_id = None
+    if req.save and not revise:
+        turn_id = (await db.turns.insert_one({"heard": question, "answer": None,
+                                              "created_at": datetime.now(timezone.utc).isoformat()})).inserted_id
     model = profile.model if profile.model in MODELS else "gpt-5.6-terra"
     images = req.screenshot.split(",")[-1] if req.screenshot else None
 
@@ -229,6 +254,13 @@ async def answer(req: AnswerRequest):
         finally:
             LIVE.update(streaming=False, updated=datetime.now(timezone.utc).isoformat())
         final = full.strip()
+        if final not in ("—", "-"):
+            if turn_id is not None:
+                await db.turns.update_one({"_id": turn_id}, {"$set": {"answer": final}})
+            elif revise and req.save:
+                last = await db.turns.find_one({"heard": question}, sort=[("created_at", -1)])
+                if last:
+                    await db.turns.update_one({"_id": last["_id"]}, {"$set": {"answer": final}})
         if req.save and final and final not in ("—", "-"):
             latest = await db.exchanges.find_one({"question": question}, sort=[("created_at", -1)]) if revise else None
             if latest:
@@ -291,6 +323,7 @@ async def list_exchanges(limit: int = Query(50, ge=1, le=200)):
 @api.delete("/exchanges")
 async def clear_exchanges():
     await db.exchanges.delete_many({})
+    await db.turns.delete_many({})
     return {"ok": True}
 
 
