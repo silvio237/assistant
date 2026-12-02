@@ -1,0 +1,27 @@
+# Souffleur d'entretien
+
+Assistant qui écoute l'audio d'un onglet (Teams…), transcrit les questions et propose une réponse en direct.
+
+- `backend/` — FastAPI + MongoDB, OpenAI (transcription + modèles GPT) et Anthropic (modèles Claude)
+- `frontend/` — React (CRA + craco, Tailwind, shadcn/ui)
+- `extension/` — extension Chrome qui affiche la réponse en bulle (`extension/build.sh`)
+
+## Lancer en local
+
+```bash
+# MongoDB (si pas déjà lancé)
+docker run -d --name mongo -p 27017:27017 mongo:7
+
+# Backend
+cd backend
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+cp .env.example .env        # renseigner OPENAI_API_KEY et/ou ANTHROPIC_API_KEY
+.venv/bin/uvicorn server:app --port 8001 --reload
+
+# Frontend
+cd frontend
+cp .env.example .env        # REACT_APP_BACKEND_URL=http://localhost:8001
+yarn install && yarn start  # http://localhost:3000
+```
+
+La transcription audio nécessite une clé OpenAI. Les modèles `claude-*` nécessitent une clé Anthropic.
