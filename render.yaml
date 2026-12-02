@@ -15,7 +15,7 @@ services:
       - key: DB_NAME
         value: souffleur
       - key: CORS_ORIGINS
-        value: https://souffleur.onrender.com
+        value: https://souffleur-p3z7.onrender.com
       - key: MONGO_URL
         sync: false
       - key: OPENAI_API_KEY

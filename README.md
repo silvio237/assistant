@@ -32,6 +32,6 @@ La transcription audio nécessite une clé OpenAI. Les modèles `claude-*` néce
 2. **Render** : *New → Blueprint*, choisir ce dépôt. Render lit `render.yaml` et crée :
    - `souffleur-api` (backend) → renseigner `MONGO_URL`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` ;
    - `souffleur` (site statique).
-3. Si Render attribue d'autres URL que `souffleur.onrender.com` / `souffleur-api.onrender.com`, mettre à jour `CORS_ORIGINS` (backend) et `REACT_APP_BACKEND_URL` (site), puis redéployer le site.
+3. Si Render attribue d'autres URL (ex. `souffleur-p3z7.onrender.com`), mettre à jour `CORS_ORIGINS` (backend) et `REACT_APP_BACKEND_URL` (site), puis redéployer le site.
 
 Le plan gratuit de Render met le backend en veille après 15 min d'inactivité : ouvrir l'app quelques minutes avant de s'en servir.
