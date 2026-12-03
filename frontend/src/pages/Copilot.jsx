@@ -26,7 +26,7 @@ export default function Copilot() {
   const [transcribing, setTranscribing] = useState(false);
   const [typed, setTyped] = useState("");
   const [history, setHistory] = useState([]);
-  const [settings, setSettings] = useState({ threshold: 0.008, silenceMs: 1000 });
+  const [settings, setSettings] = useState({ threshold: 0.008, silenceMs: 800 });
   const [source, setSource] = useState("system");
   const [deviceId, setDeviceId] = useState("");
   const lastAskRef = useRef({ q: "", at: 0 });

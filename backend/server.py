@@ -14,6 +14,7 @@ from fastapi import FastAPI, APIRouter, UploadFile, File, HTTPException, Query
 from fastapi.responses import StreamingResponse, Response
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field
+from bson import ObjectId
 from pymongo import DESCENDING, IndexModel
 from starlette.middleware.cors import CORSMiddleware
 
@@ -93,12 +94,23 @@ class AnswerRequest(BaseModel):
     screenshot: Optional[str] = None
 
 
+CACHE: dict = {}  # single-instance app: profile and session start are kept in memory
+
+
 async def get_profile_doc() -> Profile:
-    doc = await db.profile.find_one({"_id": "default"})
-    if not doc:
-        return Profile()
-    doc.pop("_id")
-    return Profile(**doc)
+    if "profile" not in CACHE:
+        doc = await db.profile.find_one({"_id": "default"})
+        if doc:
+            doc.pop("_id")
+        CACHE["profile"] = Profile(**doc) if doc else Profile()
+    return CACHE["profile"]
+
+
+async def get_session_start() -> str:
+    if "session" not in CACHE:
+        doc = await db.settings.find_one({"_id": "session"})
+        CACHE["session"] = doc["started_at"] if doc else ""
+    return CACHE["session"]
 
 
 MAX_TURNS = 120
@@ -140,12 +152,14 @@ async def read_profile():
 @api.put("/profile", response_model=Profile)
 async def update_profile(p: Profile):
     await db.profile.update_one({"_id": "default"}, {"$set": p.model_dump()}, upsert=True)
+    CACHE["profile"] = p
     return p
 
 
 @api.post("/profile/reset", response_model=Profile)
 async def reset_profile():
     await db.profile.delete_one({"_id": "default"})
+    CACHE.pop("profile", None)
     return await get_profile_doc()
 
 
@@ -196,17 +210,15 @@ async def answer(req: AnswerRequest):
     question = req.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="Question vide")
-    profile = await get_profile_doc()
-    since = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()
-    session = await db.settings.find_one({"_id": "session"})
-    if session and session["started_at"] > since:
-        since = session["started_at"]
+    profile, session_start = await asyncio.gather(get_profile_doc(), get_session_start())
+    since = max((datetime.now(timezone.utc) - timedelta(hours=3)).isoformat(), session_start)
     revise = req.mode in REVISE_MODES and bool(req.previous)
     turns = await db.turns.find({"created_at": {"$gte": since}}).sort("created_at", -1).limit(MAX_TURNS).to_list(MAX_TURNS)
     turns.reverse()
     # The page glues a fragment cut by a pause onto the previous one: drop the now-duplicated fragment.
+    pending = []  # DB writes that don't need to finish before the model starts talking
     if not revise and turns and question.startswith(turns[-1]["heard"]) and question != turns[-1]["heard"]:
-        await db.turns.delete_one({"_id": turns.pop()["_id"]})
+        pending.append(db.turns.delete_one({"_id": turns.pop()["_id"]}))
     transcript = format_transcript(turns)
     screen_note = ("\n\nUne capture de l'écran partagé est jointe : si la question porte sur ce qui est affiché "
                    "(exercice, test, QCM, code, schéma, question écrite, slide), appuie-toi dessus et donne directement la réponse "
@@ -223,8 +235,10 @@ async def answer(req: AnswerRequest):
                   f"{REVISE_MODES[req.mode]}\n\nNouvelle version, à dire à voix haute :")
     turn_id = None
     if req.save and not revise:
-        turn_id = (await db.turns.insert_one({"heard": question, "answer": None,
-                                              "created_at": datetime.now(timezone.utc).isoformat()})).inserted_id
+        turn_id = ObjectId()
+        pending.append(db.turns.insert_one({"_id": turn_id, "heard": question, "answer": None,
+                                            "created_at": datetime.now(timezone.utc).isoformat()}))
+    writes = asyncio.gather(*pending)
     model = profile.model if profile.model in MODELS else "gpt-5.6-terra"
     images = req.screenshot.split(",")[-1] if req.screenshot else None
 
@@ -253,6 +267,7 @@ async def answer(req: AnswerRequest):
                         return
         finally:
             LIVE.update(streaming=False, updated=datetime.now(timezone.utc).isoformat())
+        await writes
         final = full.strip()
         if final not in ("—", "-"):
             if turn_id is not None:
@@ -289,6 +304,7 @@ async def request_screen_answer():
 async def new_session():
     started = datetime.now(timezone.utc).isoformat()
     await db.settings.update_one({"_id": "session"}, {"$set": {"started_at": started}}, upsert=True)
+    CACHE["session"] = started
     LIVE.update(question="", answer="", streaming=False, updated=started)
     return {"started_at": started}
 

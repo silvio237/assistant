@@ -12,6 +12,9 @@ _openai = openai.AsyncOpenAI(api_key=OPENAI_KEY) if OPENAI_KEY else None
 _anthropic = anthropic.AsyncAnthropic(api_key=ANTHROPIC_KEY) if ANTHROPIC_KEY else None
 
 
+REASONING_EFFORT = os.environ.get("REASONING_EFFORT", "low")
+
+
 class BudgetError(Exception):
     """Raised when the provider account has no credit / quota left."""
 
@@ -54,9 +57,15 @@ async def stream_answer(provider: str, model: str, system: str, prompt: str,
             content = [{"type": "text", "text": prompt}]
             if image_b64:
                 content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"}})
-            stream = await client.chat.completions.create(
-                model=model, stream=True,
-                messages=[{"role": "system", "content": system}, {"role": "user", "content": content}])
+            messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
+            try:
+                # Little reasoning: the first word arrives ~1 s sooner, calculations stay right.
+                stream = await client.chat.completions.create(model=model, stream=True, messages=messages,
+                                                              reasoning_effort=REASONING_EFFORT)
+            except openai.BadRequestError as e:
+                if "reasoning" not in str(e).lower():
+                    raise
+                stream = await client.chat.completions.create(model=model, stream=True, messages=messages)
             async for chunk in stream:
                 if chunk.choices and chunk.choices[0].delta.content:
                     yield chunk.choices[0].delta.content
