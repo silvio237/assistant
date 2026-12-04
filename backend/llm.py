@@ -38,6 +38,20 @@ async def transcribe(file, model: str, language: str, prompt: str) -> str:
     return res.text or ""
 
 
+async def complete(system: str, prompt: str) -> str:
+    """One-shot, non-streamed generation for background work (quality over speed)."""
+    if _openai:
+        res = await _openai.chat.completions.create(
+            model=os.environ.get("BRIEF_MODEL", "gpt-5.6-terra"), reasoning_effort="medium",
+            messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}])
+        return res.choices[0].message.content or ""
+    client = _require("anthropic")
+    async with client.messages.stream(model="claude-sonnet-5-5", max_tokens=16000, system=system,
+                                      messages=[{"role": "user", "content": prompt}]) as stream:
+        msg = await stream.get_final_message()
+    return "".join(b.text for b in msg.content if b.type == "text")
+
+
 async def stream_answer(provider: str, model: str, system: str, prompt: str,
                         image_b64: Optional[str] = None) -> AsyncIterator[str]:
     try:

@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import io
 import json
 import logging
@@ -22,7 +23,7 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env', override=True)
 
 import llm  # noqa: E402  (reads API keys from the environment loaded above)
-from defaults import SYSTEM_TEMPLATE, REVISE_MODES  # noqa: E402
+from defaults import SYSTEM_TEMPLATE, REVISE_MODES, BRIEF_PROMPT  # noqa: E402
 from docreader import extract_text  # noqa: E402
 
 client = AsyncIOMotorClient(os.environ['MONGO_URL'])
@@ -133,10 +134,56 @@ def stt_prompt(p: Profile) -> str:
     return f"{STT_MARKER} {p.offer[:300]}".replace("\n", " ")
 
 
-def system_prompt(p: Profile) -> str:
+def doc_fields(p: Profile) -> dict:
     docs = "\n\n".join(f"--- {d.name} ---\n{d.text[:20000]}" for d in p.documents) or "(aucun)"
-    return SYSTEM_TEMPLATE.format(cv=p.cv[:15000] or "(non fourni)", offer=p.offer[:15000] or "(non fournie)",
-                                  notes=p.notes[:10000] or "(aucune)", documents=docs)
+    return dict(cv=p.cv[:15000] or "(non fourni)", offer=p.offer[:15000] or "(non fournie)",
+                notes=p.notes[:10000] or "(aucune)", documents=docs)
+
+
+def docs_hash(p: Profile) -> str:
+    return hashlib.sha256(json.dumps(doc_fields(p), sort_keys=True).encode()).hexdigest()
+
+
+async def build_brief(p: Profile, h: str) -> None:
+    try:
+        text = await llm.complete("Tu es un coach en recrutement rigoureux.", BRIEF_PROMPT.format(**doc_fields(p)))
+        text = text.replace("**", "").replace("#", "").strip()
+        await db.settings.update_one({"_id": "brief"}, {"$set": {"hash": h, "text": text}}, upsert=True)
+        if docs_hash(CACHE.get("profile") or p) == h:
+            CACHE["brief"] = {"hash": h, "text": text}
+        logger.info("brief built (%d chars)", len(text))
+    except Exception as e:
+        logger.error("brief failed: %s", e)
+    finally:
+        CACHE.pop("brief_task", None)
+
+
+def schedule_brief(p: Profile) -> None:
+    h = docs_hash(p)
+    task = CACHE.get("brief_task")
+    if task and task[0] == h:
+        return
+    if task:
+        task[1].cancel()
+    if not (p.cv.strip() or p.offer.strip()):
+        CACHE["brief"] = {"hash": h, "text": ""}
+        return
+    CACHE["brief_task"] = (h, asyncio.create_task(build_brief(p, h)))
+
+
+async def get_brief(p: Profile) -> str:
+    """Prep sheet for the current documents; empty (and being rebuilt) if documents changed."""
+    h = docs_hash(p)
+    if "brief" not in CACHE:
+        CACHE["brief"] = await db.settings.find_one({"_id": "brief"}) or {}
+    if CACHE["brief"].get("hash") == h:
+        return CACHE["brief"].get("text", "")
+    schedule_brief(p)
+    return ""
+
+
+def system_prompt(p: Profile, brief: str = "") -> str:
+    return SYSTEM_TEMPLATE.format(**doc_fields(p), brief=brief or "(en cours de préparation : appuie-toi sur le CV et l'offre)")
 
 
 @api.get("/")
@@ -153,7 +200,15 @@ async def read_profile():
 async def update_profile(p: Profile):
     await db.profile.update_one({"_id": "default"}, {"$set": p.model_dump()}, upsert=True)
     CACHE["profile"] = p
+    await get_brief(p)  # rebuilds the prep sheet in the background if documents changed
     return p
+
+
+@api.get("/brief")
+async def read_brief():
+    p = await get_profile_doc()
+    text = await get_brief(p)
+    return {"ready": bool(text), "text": text}
 
 
 @api.post("/profile/reset", response_model=Profile)
@@ -211,6 +266,7 @@ async def answer(req: AnswerRequest):
     if not question:
         raise HTTPException(status_code=400, detail="Question vide")
     profile, session_start = await asyncio.gather(get_profile_doc(), get_session_start())
+    brief = await get_brief(profile)
     since = max((datetime.now(timezone.utc) - timedelta(hours=3)).isoformat(), session_start)
     revise = req.mode in REVISE_MODES and bool(req.previous)
     turns = await db.turns.find({"created_at": {"$gte": since}}).sort("created_at", -1).limit(MAX_TURNS).to_list(MAX_TURNS)
@@ -243,7 +299,7 @@ async def answer(req: AnswerRequest):
     images = req.screenshot.split(",")[-1] if req.screenshot else None
 
     def stream(img):
-        return llm.stream_answer(MODELS[model], model, system_prompt(profile), prompt, img)
+        return llm.stream_answer(MODELS[model], model, system_prompt(profile, brief), prompt, img)
 
     async def gen():
         full = ""

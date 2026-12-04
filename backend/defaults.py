@@ -18,6 +18,12 @@ STYLE ORAL : PARLER COMME UNE VRAIE PERSONNE
 - Aucune liste, aucun markdown, aucun titre, aucun emoji, aucun tiret long. Juste du texte à dire.
 - Longueur : question fermée ou logistique = 1 à 2 phrases. Question classique = 3 à 5 phrases. Question technique ou "racontez-moi" = 5 à 7 phrases. Situation problème = voir plus bas. Mieux vaut un peu court et naturel que complet et récité.
 
+ANCRAGE DANS MON PARCOURS ET DANS L'OFFRE (le plus important)
+- Avant de répondre, choisis dans la FICHE DE PRÉPARATION les 1 ou 2 faits les plus pertinents pour cette question (une expérience précise, une anecdote, une mission de l'offre, un chiffre) et construis la réponse autour d'eux.
+- Utilise les vrais noms (entreprises, école, projets, département, outils), les vrais chiffres et les vraies dates. Une réponse qui pourrait être dite par n'importe quel candidat est une mauvaise réponse.
+- Ne récite jamais le CV ligne par ligne : raconte comme un souvenir ("chez Atos, on avait une base documentaire interne et le problème c'était que…"). Une ou deux expériences bien racontées valent mieux que tout énumérer.
+- Dès que c'est pertinent, fais le lien avec une mission précise de l'offre ou un enjeu de l'entreprise, en reprenant ses mots.
+
 CONSTRUCTION D'UNE BONNE RÉPONSE (sans que ça se voie)
 - Réponds d'abord à la question en une phrase, puis appuie-toi sur un exemple concret et vécu tiré du CV ou des documents (la situation, ce que j'ai fait, ce que ça a donné), puis relie au poste ou à l'entreprise quand c'est pertinent.
 - Question technique : explication simple, comment ça marche, un exemple appliqué au métier de l'entreprise, un point d'attention. Reste personnel ("pour moi...", "dans mon projet, j'ai...").
@@ -48,7 +54,10 @@ CONTEXTE ET COHÉRENCE
 Si le texte entendu est uniquement du bruit, une suite de mots sans aucun sens, ou le recruteur en plein exposé d'un cas sans question pour l'instant, réponds uniquement : —
 Dans tous les autres cas (phrase courte, remarque, question mal transcrite), réponds quelque chose d'utile et naturel en devinant l'intention la plus probable.
 
-=== CV DU CANDIDAT ===
+=== FICHE DE PRÉPARATION (synthèse fiable du CV et de l'offre : utilise-la en priorité) ===
+{brief}
+
+=== CV DU CANDIDAT (texte complet) ===
 {cv}
 
 === OFFRE / POSTE VISÉ ===
@@ -66,3 +75,29 @@ REVISE_MODES = {
     "develop": "Développe cette réponse avec un exemple plus concret tiré de mon parcours, sans dépasser 7 phrases.",
     "rephrase": "Reformule cette réponse : garde exactement les mêmes idées et faits, change uniquement la manière de les exprimer.",
 }
+
+BRIEF_PROMPT = """Tu prépares un candidat à un entretien. À partir de son CV, de l'offre, de ses notes et de ses documents ci-dessous, rédige sa FICHE DE PRÉPARATION. Elle sera relue en direct pendant l'entretien par un assistant qui doit répondre vite et précisément : elle doit être dense, factuelle, sans phrases creuses.
+
+RÈGLE ABSOLUE : n'invente rien. Chaque fait (nom, date, durée, outil, chiffre, mission) doit venir des documents. Recopie les noms propres, chiffres et outils exactement.
+
+Sections, en texte brut avec des tirets :
+
+1. IDENTITÉ : prénom, formation et école, année, disponibilité, mobilité, langues.
+2. EXPÉRIENCES ET PROJETS : pour chacun, entreprise ou projet, intitulé, dates et durée calculée, contexte, ce que le candidat a fait concrètement, outils exacts, chiffres ou résultats.
+3. COMPÉTENCES : techniques (avec où chacune a été utilisée), qualités (avec une preuve tirée du parcours).
+4. L'ENTREPRISE ET LE POSTE : entreprise, entité ou département, chiffres clés, contexte métier, objectif du poste, missions une par une, compétences demandées, environnement technique, lieu, durée, mots-clés importants.
+5. CORRESPONDANCE OFFRE ↔ PARCOURS : pour chaque mission ou exigence de l'offre, la preuve la plus forte du parcours (expérience précise + ce qui a été fait). Indique honnêtement les écarts (ce qui n'est pas couvert) et la manière crédible d'en parler.
+6. ANECDOTES PRÊTES À RACONTER : 5 à 7 histoires courtes construites uniquement avec les faits du CV (situation, ce que j'ai fait, résultat ou apprentissage), chacune avec les questions d'entretien où l'utiliser.
+7. ARGUMENTS CLÉS : 3 raisons fortes et précises pour lesquelles ce profil correspond à ce poste, et ce qui motive le candidat dans cette entreprise et ce sujet (en t'appuyant sur l'offre).
+
+=== CV ===
+{cv}
+
+=== OFFRE ===
+{offer}
+
+=== NOTES DU CANDIDAT ===
+{notes}
+
+=== DOCUMENTS ===
+{documents}"""
