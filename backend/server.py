@@ -198,10 +198,21 @@ async def read_profile():
     return await get_profile_doc()
 
 
+async def start_session() -> str:
+    started = datetime.now(timezone.utc).isoformat()
+    await db.settings.update_one({"_id": "session"}, {"$set": {"started_at": started}}, upsert=True)
+    CACHE["session"] = started
+    LIVE.update(question="", answer="", streaming=False, updated=started)
+    return started
+
+
 @api.put("/profile", response_model=Profile)
 async def update_profile(p: Profile):
+    old = await get_profile_doc()
     await db.profile.update_one({"_id": "default"}, {"$set": p.model_dump()}, upsert=True)
     CACHE["profile"] = p
+    if p.offer.strip() != old.offer.strip() or p.cv.strip() != old.cv.strip():
+        await start_session()  # new offer or CV = new interview: forget what was said about the previous one
     await get_brief(p)  # rebuilds the prep sheet in the background if documents changed
     return p
 
@@ -360,11 +371,7 @@ async def request_screen_answer():
 
 @api.post("/session/new")
 async def new_session():
-    started = datetime.now(timezone.utc).isoformat()
-    await db.settings.update_one({"_id": "session"}, {"$set": {"started_at": started}}, upsert=True)
-    CACHE["session"] = started
-    LIVE.update(question="", answer="", streaming=False, updated=started)
-    return {"started_at": started}
+    return {"started_at": await start_session()}
 
 
 @api.get("/exchanges/export")
