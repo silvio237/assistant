@@ -8,7 +8,7 @@
   root.innerHTML = `
     <style>
       .box{width:min(720px,90vw);min-width:320px;min-height:90px;resize:both;overflow:auto;border-radius:16px;
-        background:rgba(235,235,235,var(--op,.78));color:#1d1d1f;font:15px/1.45 "Segoe UI",system-ui,sans-serif;
+        background:rgba(235,235,235,var(--op,.78));color:#000;font:15px/1.45 "Segoe UI",system-ui,sans-serif;
         box-shadow:0 8px 30px rgba(0,0,0,.25);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);}
       .bar{display:flex;align-items:center;gap:8px;padding:10px 14px;cursor:move;user-select:none}
       .dot{width:8px;height:8px;border-radius:9px;background:#9ca3af}
@@ -16,9 +16,9 @@
       .title{font-weight:700;letter-spacing:.08em;font-size:12px;color:#555;flex:1}
       button{border:0;background:rgba(255,255,255,.85);color:#333;border-radius:8px;padding:3px 9px;font-size:12px;cursor:pointer}
       button:hover{background:#fff}
-      .q{padding:0 18px;font-size:12px;color:#7a5a14;opacity:.9}
-      .a{padding:6px 18px 16px;white-space:pre-wrap}
-      .muted{color:#888}
+      .q{padding:0 18px;font-size:14px;color:#5c4108;font-weight:600}
+      .a{padding:6px 18px 16px;white-space:pre-wrap;font-weight:600}
+      .muted{color:#666;font-weight:400}
     </style>
     <div class="box">
       <div class="bar">
@@ -37,7 +37,8 @@
   const dot = root.querySelector(".dot");
   const q = root.querySelector(".q");
   const a = root.querySelector(".a");
-  const state = { op: 0.78, fs: 15, x: null, y: null, hidden: false };
+  const MIN_FS = 20;
+  const state = { op: 0.9, fs: 22, x: null, y: null, hidden: false };
 
   const apply = () => {
     box.style.setProperty("--op", state.op);
@@ -50,7 +51,10 @@
     }
   };
   const save = () => chrome.storage.local.set({ overlay: state });
-  chrome.storage.local.get("overlay").then(({ overlay }) => { Object.assign(state, overlay || {}, { hidden: false }); apply(); });
+  chrome.storage.local.get("overlay").then(({ overlay }) => { Object.assign(state, overlay || {}, { hidden: false });
+    state.fs = Math.max(state.fs, MIN_FS); // older saved sizes were too small to read comfortably
+    state.op = Math.max(state.op, 0.9);
+    apply(); });
 
   root.querySelector(".bar").addEventListener("click", (e) => {
     const k = e.target.dataset?.k;
@@ -58,8 +62,8 @@
     if (k === "screen") return askScreen();
     if (k === "op-") state.op = Math.max(0.2, state.op - 0.1);
     if (k === "op+") state.op = Math.min(1, state.op + 0.1);
-    if (k === "fs-") state.fs = Math.max(11, state.fs - 1);
-    if (k === "fs+") state.fs = Math.min(32, state.fs + 1);
+    if (k === "fs-") state.fs = Math.max(MIN_FS, state.fs - 1);
+    if (k === "fs+") state.fs = Math.min(40, state.fs + 1);
     if (k === "close") state.hidden = true;
     apply(); save();
   });

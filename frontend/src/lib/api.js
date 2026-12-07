@@ -17,6 +17,11 @@ export async function transcribe(blob, attempts = 3) {
   }
 }
 
+// What the candidate said out loud: stored as interview memory, never answered.
+export async function saveSaid(text) {
+  await axios.post(`${API}/said`, { text }, { timeout: 10000 });
+}
+
 export async function streamAnswer({ question, context, screenshot, mode, previous, signal, onDelta }) {
   const res = await fetch(`${API}/answer`, {
     method: "POST",

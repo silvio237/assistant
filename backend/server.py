@@ -86,6 +86,10 @@ class Exchange(BaseModel):
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
+class SaidRequest(BaseModel):
+    text: str
+
+
 class AnswerRequest(BaseModel):
     question: str
     context: List[str] = []
@@ -119,11 +123,16 @@ MAX_TRANSCRIPT_CHARS = 40000
 
 
 def format_transcript(turns: list) -> str:
-    """Every recruiter utterance of the session, with what the candidate answered (or that they let him go on)."""
+    """The whole session in order: recruiter utterances, the answers suggested to the candidate,
+    and what the candidate really said out loud (captured from their microphone)."""
     lines = []
     for t in turns:
+        if t.get("said"):
+            lines.append(f"Moi (ce que j'ai réellement dit à voix haute) : {t['said']}")
+            continue
         lines.append(f"Recruteur : {t['heard']}")
-        lines.append(f"Moi : {t['answer']}" if t.get("answer") else "(je l'ai laissé continuer sans répondre)")
+        lines.append(f"Réponse que tu m'as proposée : {t['answer']}" if t.get("answer")
+                     else "(pas de réponse proposée : il continuait de parler)")
     text = "\n".join(lines)
     if len(text) > MAX_TRANSCRIPT_CHARS:
         text = "[…début de l'entretien coupé…]\n" + text[-MAX_TRANSCRIPT_CHARS:]
@@ -135,7 +144,7 @@ def stt_prompt(p: Profile) -> str:
 
 
 def doc_fields(p: Profile) -> dict:
-    docs = "\n\n".join(f"--- {d.name} ---\n{d.text[:20000]}" for d in p.documents) or "(aucun)"
+    docs = "\n\n".join(f"--- {d.name} ---\n{d.text[:40000]}" for d in p.documents) or "(aucun)"
     return dict(cv=p.cv[:15000] or "(non fourni)", offer=p.offer[:15000] or "(non fournie)",
                 notes=p.notes[:10000] or "(aucune)", documents=docs)
 
@@ -273,7 +282,8 @@ async def answer(req: AnswerRequest):
     turns.reverse()
     # The page glues a fragment cut by a pause onto the previous one: drop the now-duplicated fragment.
     pending = []  # DB writes that don't need to finish before the model starts talking
-    if not revise and turns and question.startswith(turns[-1]["heard"]) and question != turns[-1]["heard"]:
+    last_heard = turns[-1].get("heard") if turns else None
+    if not revise and last_heard and question.startswith(last_heard) and question != last_heard:
         pending.append(db.turns.delete_one({"_id": turns.pop()["_id"]}))
     transcript = format_transcript(turns)
     screen_note = ("\n\nUne capture de l'écran partagé est jointe : si la question porte sur ce qui est affiché "
@@ -342,6 +352,15 @@ async def answer(req: AnswerRequest):
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@api.post("/said")
+async def said(req: SaidRequest):
+    """What the candidate said out loud: kept in the interview memory, never answered."""
+    text = req.text.strip()
+    if text and not any(h in text.lower() for h in HALLUCINATIONS):
+        await db.turns.insert_one({"said": text, "created_at": datetime.now(timezone.utc).isoformat()})
+    return {"ok": True}
 
 
 @api.get("/live")

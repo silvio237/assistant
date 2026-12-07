@@ -1,4 +1,4 @@
-import { Radio, Square, Eye, EyeOff, ScanText } from "lucide-react";
+import { Radio, Square, Eye, EyeOff, ScanText, Mic, MicOff } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
 import { DeviceSelect } from "@/components/DeviceSelect";
 
@@ -8,12 +8,18 @@ const SOURCES = [
   ["device", "Micro / périphérique"],
 ];
 
-export const ControlBar = ({ listening, level, speaking, onStart, onStop, settings, setSettings, source, setSource, deviceId, setDeviceId, seeScreen, setSeeScreen, onAskScreen }) => (
+export const ControlBar = ({ listening, level, speaking, onStart, onStop, settings, setSettings, source, setSource, deviceId, setDeviceId, seeScreen, setSeeScreen, onAskScreen, hearMe, setHearMe, micOn, meSpeaking }) => (
   <div className="controls">
     <button data-testid="see-screen-toggle" className={`ghost-btn ${seeScreen ? "see-on" : ""}`} onClick={() => setSeeScreen(!seeScreen)}
       title="Joint une capture de l'écran partagé à chaque question">
       {seeScreen ? <Eye size={16} /> : <EyeOff size={16} />} Voit l'écran
     </button>
+    {!listening && source !== "device" && (
+      <button data-testid="hear-me-toggle" className={`ghost-btn ${hearMe ? "see-on" : ""}`} onClick={() => setHearMe(!hearMe)}
+        title="Écoute aussi ton micro : l'IA retient ce que tu dis pour répondre aux relances, sans jamais y répondre">
+        {hearMe ? <Mic size={16} /> : <MicOff size={16} />} Retient ce que je dis
+      </button>
+    )}
     {listening && (
       <button data-testid="ask-screen-btn" className="ghost-btn" onClick={onAskScreen}>
         <ScanText size={16} /> Question à l'écran
@@ -40,7 +46,8 @@ export const ControlBar = ({ listening, level, speaking, onStart, onStop, settin
       <div className="meter-fill" style={{ transform: `scaleX(${level})` }} />
     </div>
     <span data-testid="listening-status" className={`status ${speaking ? "status-on" : ""}`}>
-      {!listening ? "En pause" : speaking ? "Le recruteur parle..." : "À l'écoute"}
+      {!listening ? "En pause" : speaking ? "Le recruteur parle..." : meSpeaking ? "Tu parles (mémorisé)..." : "À l'écoute"}
+      {listening && micOn ? " · micro" : ""}
     </span>
     <div className="slider-group">
       <span className="mono-label">Sensibilité</span>
