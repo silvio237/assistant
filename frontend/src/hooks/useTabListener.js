@@ -22,11 +22,8 @@ export function useTabListener({ onUtterance, settingsRef }) {
     setLevel(0);
   }, []);
 
-  // `voice` = the candidate's own microphone: browser echo cancellation keeps the recruiter's voice out.
-  const start = useCallback(async (source = "tab", deviceId = "", voice = false) => {
-    const raw = voice
-      ? { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-      : { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  const start = useCallback(async (source = "tab", deviceId = "") => {
+    const raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
     const stream = source === "device"
       ? await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { ...raw, deviceId: { exact: deviceId } } : raw })
       : await navigator.mediaDevices.getDisplayMedia({

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { toast } from "sonner";
 import { Send, Loader2 } from "lucide-react";
-import { API, saveSaid, streamAnswer, transcribe } from "@/lib/api";
+import { API, streamAnswer, transcribe } from "@/lib/api";
 import { useTabListener } from "@/hooks/useTabListener";
 import { ControlBar } from "@/components/ControlBar";
 import { HistoryPanel } from "@/components/HistoryPanel";
@@ -29,7 +29,6 @@ export default function Copilot() {
   const [settings, setSettings] = useState({ threshold: 0.008, silenceMs: 800 });
   const [source, setSource] = useState("system");
   const [deviceId, setDeviceId] = useState("");
-  const [hearMe, setHearMe] = useState(true);
   const lastAskRef = useRef({ q: "", at: 0 });
   const seqRef = useRef(0);
   const lastSeqRef = useRef(0);
@@ -123,21 +122,6 @@ export default function Copilot() {
   const listener = useTabListener({ onUtterance, settingsRef });
   grabRef.current = listener.grabFrame;
 
-  // My own voice: transcribed and remembered so the AI can handle follow-ups on what I said, never answered.
-  const onMyUtterance = useCallback(async (blob) => {
-    try {
-      const text = await transcribe(blob, 2);
-      if (!text || !text.trim()) return;
-      lastAskRef.current = { q: "", at: 0 }; // the recruiter's next words are a new turn, not the end of his last one
-      await saveSaid(text.trim());
-    } catch (e) {
-      console.error("my voice", e?.response?.status, e?.message);
-    }
-  }, []);
-  const mic = useTabListener({ onUtterance: onMyUtterance, settingsRef });
-  const stopMic = mic.stop;
-  useEffect(() => { if (!listener.listening) stopMic(); }, [listener.listening, stopMic]);
-
   const askScreen = useCallback(() => {
     if (!listener.grabFrame()) {
       toast.error("Lance d'abord l'écoute avec « Tout l'ordinateur » ou « Un onglet » pour que l'IA voie l'écran");
@@ -167,10 +151,6 @@ export default function Copilot() {
     try {
       await listener.start(source, deviceId);
       toast.success("Écoute activée");
-      if (hearMe && source !== "device") {
-        mic.start("device", "", true).catch(() =>
-          toast.error("Micro inaccessible : l'IA n'entendra que le recruteur", { id: "mic-error" }));
-      }
     } catch (e) {
       const msg = e.message === "NO_AUDIO"
         ? source === "system"
@@ -237,7 +217,6 @@ export default function Copilot() {
         onStart={startListening} onStop={listener.stop} settings={settings} setSettings={setSettings}
         source={source} setSource={setSource} deviceId={deviceId} setDeviceId={setDeviceId}
         seeScreen={seeScreen} setSeeScreen={setSeeScreen} onAskScreen={askScreen}
-        hearMe={hearMe} setHearMe={setHearMe} micOn={mic.listening} meSpeaking={mic.speaking}
       />
       {!listener.listening && (
         <p className="source-hint" data-testid="source-hint">{SOURCE_HINTS[source]}</p>
